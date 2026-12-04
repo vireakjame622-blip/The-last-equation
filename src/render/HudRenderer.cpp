@@ -55,9 +55,10 @@ void HudRenderer::DrawPlayingHud(const GameSimulation& sim, const Camera3D& play
 
     if (sim.HasMathStages()) {
         const Color stageColor = sim.IsExitUnlocked() ? Color{120, 245, 145, 255} : Color{255, 215, 110, 255};
-        DrawText(TextFormat("STAGE: %d / %d", sim.StagesCompleted(), sim.TotalStages()), 32, 28, 24, stageColor);
-        DrawText(TextFormat("BAGS: %d / %d", sim.BagsCollected(), sim.TotalBags()), 32, 58, 18, GOLD);
-        DrawText(TextFormat("EYES: %d   [Q] Peek", sim.EyeCharges()), 32, 82, 18, Color{215, 155, 245, 255});
+        DrawText(TextFormat("STAGE: %d / %d", sim.CurrentStage(), sim.TotalStages()), 32, 26, 22, stageColor);
+        DrawText(TextFormat("COMPLETED: %d / %d", sim.StagesCompleted(), sim.TotalStages()), 32, 50, 17, Color{180, 235, 195, 255});
+        DrawText(TextFormat("BAGS: %d / %d   |   EYES: %d [Q]", sim.BagsCollected(), sim.TotalBags(), sim.EyeCharges()),
+                 32, 74, 16, Color{230, 190, 245, 255});
     } else {
         const Color bagColor = sim.IsExitUnlocked() ? Color{120, 245, 145, 255} : Color{240, 205, 95, 255};
         DrawText(TextFormat("BAGS: %d / %d", sim.BagsCollected(), sim.TotalBags()), 32, 30, 24, bagColor);
@@ -72,14 +73,14 @@ void HudRenderer::DrawPlayingHud(const GameSimulation& sim, const Camera3D& play
     // Top-center Mathematics Question banner when math stages are active.
     if (!sim.IsEyeVisionActive() && sim.HasMathStages() && !sim.IsExitUnlocked()) {
         const auto& q = sim.CurrentQuestion();
-        const char* qText = TextFormat("STAGE %d:  %s", q.stage, q.prompt.c_str());
+        const char* qText = TextFormat("STAGE %d / %d:  %s", q.stage, sim.TotalStages(), q.prompt.c_str());
         const int qw = MeasureText(qText, 28);
-        const int boxW = std::max(qw + 40, 340);
+        const int boxW = std::max(qw + 44, 380);
         const int boxX = sw / 2 - boxW / 2;
-        DrawRectangle(boxX, 18, boxW, 64, Color{14, 10, 18, 205});
-        DrawRectangleLines(boxX, 18, boxW, 64, Color{210, 165, 90, 220});
-        DrawText(qText, sw / 2 - qw / 2, 27, 28, RAYWHITE);
-        const char* sub = "Find the 3 marked doors and choose the correct answer [E]";
+        DrawRectangle(boxX, 18, boxW, 66, Color{14, 10, 18, 205});
+        DrawRectangleLines(boxX, 18, boxW, 66, Color{210, 165, 90, 220});
+        DrawText(qText, sw / 2 - qw / 2, 26, 28, RAYWHITE);
+        const char* sub = "Approach Door A, B, or C and press [E] to choose";
         const int subW = MeasureText(sub, 14);
         DrawText(sub, sw / 2 - subW / 2, 60, 14, Color{215, 195, 165, 230});
     }
@@ -198,13 +199,13 @@ void HudRenderer::DrawStageDoorMarkers(const GameSimulation& sim, const Camera3D
             continue;
         }
 
-        const char* label = TextFormat("[ %d ]", opt.answer);
-        const int lw = MeasureText(label, 24);
-        const int bx = static_cast<int>(screenPos.x) - lw / 2 - 10;
-        const int by = static_cast<int>(screenPos.y) - 16;
-        DrawRectangle(bx, by, lw + 20, 32, Color{18, 12, 22, 200});
-        DrawRectangleLines(bx, by, lw + 20, 32, Color{240, 195, 95, 235});
-        DrawText(label, bx + 10, by + 4, 24, Color{255, 225, 130, 255});
+        const char* label = TextFormat("DOOR %c : %s", opt.label, opt.answer.c_str());
+        const int lw = MeasureText(label, 22);
+        const int bx = static_cast<int>(screenPos.x) - lw / 2 - 12;
+        const int by = static_cast<int>(screenPos.y) - 18;
+        DrawRectangle(bx, by, lw + 24, 34, Color{18, 12, 22, 215});
+        DrawRectangleLines(bx, by, lw + 24, 34, Color{240, 195, 95, 240});
+        DrawText(label, bx + 12, by + 6, 22, Color{255, 225, 130, 255});
     }
 }
 

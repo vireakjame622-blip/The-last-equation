@@ -4,6 +4,7 @@
 #include "core/MathQuiz.hpp"
 #include "core/MathTypes.hpp"
 #include "core/PlayerLogic.hpp"
+#include "core/QuestionManager.hpp"
 #include "core/WorldMap.hpp"
 
 #include <array>
@@ -30,7 +31,8 @@ enum class InteractKind {
 
 struct StageDoorOption {
     Vec2i cell{};
-    int answer = 0;
+    char label = 'A';   // 'A', 'B', or 'C'
+    std::string answer; // e.g. "54" or "3/4"
     bool active = false;
 };
 
@@ -64,6 +66,7 @@ public:
 
     bool StartFromFile(const std::string& mapPath);
     bool StartFromLines(const std::vector<std::string>& lines);
+    bool LoadQuestionsFromFile(const std::string& questionsPath);
     void Reset();
     void SetQuizSeed(std::uint32_t seed) noexcept;
 
@@ -96,6 +99,8 @@ public:
     int FindStageDoorIndex(Vec2i cell) const noexcept;
     float WrongAnswerFlash() const noexcept { return wrongAnswerFlash_; }
     float StageClearedFlash() const noexcept { return stageClearedFlash_; }
+    bool WasWrongDoorDeath() const noexcept { return wrongDoorDeath_; }
+    int LoadedQuestionCount() const noexcept { return questionManager_.LoadedCount(); }
 
 private:
     WorldMap map_;
@@ -103,7 +108,7 @@ private:
     KrasueAI monster_;
     std::vector<CollectibleSpawn> collectibles_;
 
-    MathQuiz quiz_;
+    QuestionManager questionManager_;
     MathQuestion currentQuestion_{};
     std::array<StageDoorOption, 3> stageDoors_{};
     bool hasMathStages_ = false;
@@ -112,6 +117,7 @@ private:
     int wrongAttempts_ = 0;
     float wrongAnswerFlash_ = 0.0f;
     float stageClearedFlash_ = 0.0f;
+    bool wrongDoorDeath_ = false;
 
     int bagsCollected_ = 0;
     int totalBags_ = 0;

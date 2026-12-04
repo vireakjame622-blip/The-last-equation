@@ -22,12 +22,16 @@ bool GameSimulation::StartFromLines(const std::vector<std::string>& lines) {
     return true;
 }
 
+bool GameSimulation::LoadQuestionsFromFile(const std::string& questionsPath) {
+    return questionManager_.LoadFromFile(questionsPath);
+}
+
 void GameSimulation::Reset() {
     InitializeStateFromMap();
 }
 
 void GameSimulation::SetQuizSeed(std::uint32_t seed) noexcept {
-    quiz_.Seed(seed);
+    questionManager_.Seed(seed);
 }
 
 void GameSimulation::InitializeStateFromMap() {
@@ -54,6 +58,7 @@ void GameSimulation::InitializeStateFromMap() {
     wrongAttempts_ = 0;
     wrongAnswerFlash_ = 0.0f;
     stageClearedFlash_ = 0.0f;
+    wrongDoorDeath_ = false;
     stageDoors_ = {};
 
     if (hasMathStages_) {
@@ -79,7 +84,7 @@ void GameSimulation::SetupStage(int stage) {
         return;
     }
     currentStage_ = std::clamp(stage, 1, MathQuiz::kTotalStages);
-    currentQuestion_ = quiz_.GenerateForStage(currentStage_);
+    currentQuestion_ = questionManager_.GetQuestionForStage(currentStage_);
 
     // Select the 3 nearest doors to the player so each stage presents 3 reachable doors.
     struct DoorDist {
@@ -107,6 +112,7 @@ void GameSimulation::SetupStage(int stage) {
             map_.CloseDoorAtCell(cell, player_.Position2D(), monster_.Position2D());
             stageDoors_[static_cast<std::size_t>(i)] = StageDoorOption{
                 cell,
+                static_cast<char>('A' + i),
                 currentQuestion_.choices[static_cast<std::size_t>(i)],
                 true
             };
@@ -176,11 +182,11 @@ InteractTarget GameSimulation::CurrentInteractTarget() const {
             bestScore = score;
             const int stageDoorIdx = FindStageDoorIndex(door.cell);
             if (stageDoorIdx >= 0) {
+                const auto& opt = stageDoors_[static_cast<std::size_t>(stageDoorIdx)];
                 best.kind = InteractKind::MathDoor;
                 best.index = stageDoorIdx;
                 best.cell = door.cell;
-                best.prompt = "[E] Choose Answer: " +
-                    std::to_string(stageDoors_[static_cast<std::size_t>(stageDoorIdx)].answer);
+                best.prompt = std::string("[E] Door ") + opt.label + ": " + opt.answer;
             } else {
                 best.kind = InteractKind::Door;
                 best.cell = door.cell;
@@ -290,13 +296,15 @@ SimulationEvents GameSimulation::Step(const PlayerInput& input, bool interactPre
                     SetupStage(stagesCompleted_ + 1);
                 }
             } else {
-                // Horror consequence: wrong door drains stamina, flashes red, and lures Krasue.
+                // Wrong door triggers the ghost jumpscare and transitions to Game Over.
                 ++wrongAttempts_;
                 wrongAnswerFlash_ = 1.0f;
+                wrongDoorDeath_ = true;
+                eyeVisionTimer_ = 0.0f;
                 events.mathWrong = true;
-                player_.ApplyStaminaPenalty(35.0f);
-                monster_.NotifyNoise(player_.Position2D(), 200.0f);
-                SetupStage(currentStage_);
+                events.caught = true;
+                outcome_ = GameOutcome::Caught;
+                return events;
             }
         } else if (target.kind == InteractKind::Door) {
             bool nowOpen = false;

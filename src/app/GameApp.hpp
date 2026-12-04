@@ -2,6 +2,7 @@
 
 #include "audio/AudioSystem.hpp"
 #include "core/GameSimulation.hpp"
+#include "core/SaveData.hpp"
 #include "render/AssetManager.hpp"
 #include "render/HudRenderer.hpp"
 #include "render/Renderer3D.hpp"
@@ -13,6 +14,7 @@ namespace eyes {
 
 enum class ScreenState {
     Menu = 0,
+    Controls,
     Playing,
     Paused,
     Jumpscare,
@@ -31,6 +33,9 @@ private:
     bool showMinimap_ = false;
     float jumpscareTimer_ = 0.0f;
     std::string mapPath_;
+    std::string questionsPath_;
+    std::string savePath_ = "savegame.txt";
+    SaveRecord saveRecord_{};
 
     GameSimulation sim_;
     AssetManager assets_;
@@ -41,14 +46,17 @@ private:
     bool Initialize();
     void Shutdown();
     void StartNewRun();
+    void SaveProgress(bool escaped);
 
     void UpdateMenu();
+    void UpdateControls();
     void UpdatePlaying(float dt);
     void UpdatePaused();
     void UpdateJumpscare(float dt);
     void UpdateEndScreen();
 
     void DrawMenu();
+    void DrawControls();
     void DrawPaused();
     void DrawEndScreen(bool victory);
     bool DrawButton(Rectangle bounds, const char* label) const;

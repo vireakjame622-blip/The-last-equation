@@ -1,11 +1,15 @@
 #include "core/GameSimulation.hpp"
 #include "core/MathQuiz.hpp"
 #include "core/Pathfinder.hpp"
+#include "core/QuestionManager.hpp"
+#include "core/SaveData.hpp"
 #include "core/WorldMap.hpp"
 
 #include <array>
 #include <cassert>
 #include <cmath>
+#include <cstdio>
+#include <fstream>
 #include <iostream>
 #include <string>
 #include <vector>
@@ -255,18 +259,22 @@ void TestTenStageMathDoorProgressionAndConsequence() {
         }
     };
 
-    // First, test picking a WRONG door on Stage 1.
+    // First, test picking a WRONG door on Stage 1: triggers immediate Ghost Jumpscare / Game Over.
     const int wrongIdx = (sim.CurrentQuestion().correctIndex + 1) % 3;
     const Vec2i wrongCell = sim.StageDoors()[static_cast<std::size_t>(wrongIdx)].cell;
-    const float staminaBefore = sim.Player().Stamina();
     aimAndWalkToCell(wrongCell);
     const SimulationEvents wrongEv = sim.Step(PlayerInput{}, true, false, 0.016f);
     assert(wrongEv.mathWrong);
+    assert(wrongEv.caught);
+    assert(sim.Outcome() == GameOutcome::Caught);
+    assert(sim.WasWrongDoorDeath());
     assert(sim.WrongAttempts() == 1);
     assert(sim.StagesCompleted() == 0);
-    assert(sim.Player().Stamina() < staminaBefore);
-    assert(sim.Monster().State() == MonsterState::Investigate ||
-           sim.Monster().State() == MonsterState::Chase);
+
+    // Repeated interaction after Game Over must not progress stages.
+    const SimulationEvents repeatEv = sim.Step(PlayerInput{}, true, false, 0.016f);
+    assert(!repeatEv.mathCorrect);
+    assert(sim.StagesCompleted() == 0);
 
     // Start a fresh 3-door room where Krasue is separated by a wall so we can deterministically clear all 10 stages.
     const std::vector<std::string> stageLines = {
@@ -292,6 +300,62 @@ void TestTenStageMathDoorProgressionAndConsequence() {
     }
 
     assert(sim.IsExitUnlocked());
+
+    // Verify Reset() restores Stage 1 and Playing state cleanly.
+    sim.Reset();
+    assert(sim.Outcome() == GameOutcome::Playing);
+    assert(sim.CurrentStage() == 1);
+    assert(sim.StagesCompleted() == 0);
+    assert(!sim.IsExitUnlocked());
+    assert(!sim.WasWrongDoorDeath());
+}
+
+void TestQuestionManagerFileLoadingAndSaveData() {
+    QuestionManager qm;
+    qm.Seed(777u);
+    bool loaded = qm.LoadFromFile("assets/questions.txt");
+    if (!loaded) {
+        loaded = qm.LoadFromFile("../assets/questions.txt");
+    }
+    assert(loaded && "Expected assets/questions.txt to load cleanly");
+    assert(qm.LoadedCount() >= 30);
+    assert(qm.InvalidLineCount() == 0);
+
+    for (int stage = 1; stage <= MathQuiz::kTotalStages; ++stage) {
+        assert(qm.HasLoadedQuestionsForStage(stage));
+        const MathQuestion q = qm.GetQuestionForStage(stage);
+        assert(q.stage == stage);
+        assert(q.choices[0] != q.choices[1]);
+        assert(q.choices[0] != q.choices[2]);
+        assert(q.choices[1] != q.choices[2]);
+        assert(q.choices[static_cast<std::size_t>(q.correctIndex)] == q.correctAnswer);
+    }
+
+    // Missing file falls back gracefully to procedural questions.
+    QuestionManager missingQm;
+    missingQm.Seed(99u);
+    assert(!missingQm.LoadFromFile("nonexistent_questions_file.txt"));
+    const MathQuestion fallbackQ = missingQm.GetQuestionForStage(8);
+    assert(fallbackQ.stage == 8);
+    assert(!fallbackQ.prompt.empty());
+
+    // SaveManager round-trip test.
+    const std::string tempSave = "test_savegame_tmp.txt";
+    SaveRecord rec{};
+    SaveManager::RecordRun(rec, 6, 5, false, 42.5f);
+    assert(rec.highestStageReached == 6);
+    assert(rec.bestCompletedChallenges == 5);
+    assert(rec.totalEscapes == 0);
+
+    SaveManager::RecordRun(rec, 10, 10, true, 95.0f);
+    assert(SaveManager::Save(tempSave, rec));
+
+    const SaveRecord loadedRec = SaveManager::Load(tempSave);
+    assert(loadedRec.highestStageReached == 10);
+    assert(loadedRec.bestCompletedChallenges == 10);
+    assert(loadedRec.totalEscapes == 1);
+    assert(std::abs(loadedRec.bestTimeSeconds - 95.0f) < 0.01f);
+    std::remove(tempSave.c_str());
 }
 
 } // namespace
@@ -304,6 +368,7 @@ int main() {
     TestGameProgressionLootEyeAndEscape();
     TestMathQuizAllTenStagesAndRandomization();
     TestTenStageMathDoorProgressionAndConsequence();
+    TestQuestionManagerFileLoadingAndSaveData();
     std::cout << "All EyesCoreTests passed!" << std::endl;
     return 0;
 }

@@ -151,6 +151,9 @@ int GameApp::Run(bool smokeTest, const std::string& screenshotDir) {
             case ScreenState::Menu:
                 UpdateMenu();
                 break;
+            case ScreenState::Controls:
+                UpdateControls();
+                break;
             case ScreenState::Playing:
                 UpdatePlaying(dt);
                 break;
@@ -170,6 +173,9 @@ int GameApp::Run(bool smokeTest, const std::string& screenshotDir) {
         switch (screen_) {
             case ScreenState::Menu:
                 DrawMenu();
+                break;
+            case ScreenState::Controls:
+                DrawControls();
                 break;
             case ScreenState::Playing: {
                 const Camera3D cam = renderer_.BuildPlayerCamera(sim_, timeSec, false);
@@ -201,11 +207,14 @@ int GameApp::Run(bool smokeTest, const std::string& screenshotDir) {
 
 bool GameApp::Initialize() {
     SetConfigFlags(FLAG_WINDOW_RESIZABLE | FLAG_MSAA_4X_HINT);
-    InitWindow(1280, 720, "EYES - The Horror Game (C++ / raylib)");
+    InitWindow(1280, 720, "THE LAST EQUATION - Survival Horror (C++ / raylib)");
     SetExitKey(KEY_NULL); // Reserve ESC for in-game pause rather than exiting immediately.
     SetTargetFPS(60);
 
     mapPath_ = ResolveAssetPath("assets/maps/mansion_floor1.txt");
+    questionsPath_ = ResolveAssetPath("assets/questions.txt");
+    saveRecord_ = SaveManager::Load(savePath_);
+
     const std::string vsPath = ResolveAssetPath("assets/shaders/horror.vs");
     const std::string fsPath = ResolveAssetPath("assets/shaders/horror.fs");
 
@@ -218,6 +227,12 @@ bool GameApp::Initialize() {
         return false;
     }
     audio_.Initialize();
+
+    if (sim_.LoadQuestionsFromFile(questionsPath_)) {
+        TraceLog(LOG_INFO, "Loaded %d questions from %s", sim_.LoadedQuestionCount(), questionsPath_.c_str());
+    } else {
+        TraceLog(LOG_WARNING, "questions.txt not found or empty (%s); using procedural math generator.", questionsPath_.c_str());
+    }
 
     if (!sim_.StartFromFile(mapPath_)) {
         TraceLog(LOG_ERROR, "Failed to load map file: %s", mapPath_.c_str());
@@ -244,12 +259,24 @@ void GameApp::StartNewRun() {
     DisableCursor();
 }
 
+void GameApp::SaveProgress(bool escaped) {
+    SaveManager::RecordRun(saveRecord_, sim_.CurrentStage(), sim_.StagesCompleted(),
+                           escaped, sim_.ElapsedTime());
+    SaveManager::Save(savePath_, saveRecord_);
+}
+
 void GameApp::UpdateMenu() {
     if (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_SPACE)) {
         StartNewRun();
     }
     if (IsKeyPressed(KEY_ESCAPE)) {
         shouldQuit_ = true;
+    }
+}
+
+void GameApp::UpdateControls() {
+    if (IsKeyPressed(KEY_ESCAPE) || IsKeyPressed(KEY_BACKSPACE)) {
+        screen_ = ScreenState::Menu;
     }
 }
 
@@ -284,10 +311,12 @@ void GameApp::UpdatePlaying(float dt) {
     audio_.UpdatePlaying(events, sim_.Monster().ThreatLevel(), dt);
 
     if (events.caught || sim_.Outcome() == GameOutcome::Caught) {
+        SaveProgress(false);
         jumpscareTimer_ = 1.25f;
         screen_ = ScreenState::Jumpscare;
         audio_.PlayJumpscare();
     } else if (events.escaped || sim_.Outcome() == GameOutcome::Escaped) {
+        SaveProgress(true);
         audio_.StopLoops();
         screen_ = ScreenState::Victory;
         EnableCursor();
@@ -340,33 +369,67 @@ void GameApp::DrawMenu() {
     const int sh = GetScreenHeight();
     ClearBackground(Color{9, 7, 12, 255});
 
-    const char* title = "EYES";
-    const int tw = MeasureText(title, 84);
-    DrawText(title, sw / 2 - tw / 2, sh / 7, 84, Color{215, 32, 46, 255});
+    const char* title = "THE LAST EQUATION";
+    const int tw = MeasureText(title, 66);
+    DrawText(title, sw / 2 - tw / 2, sh / 8, 66, Color{215, 32, 46, 255});
 
-    const char* sub = "THE HORROR GAME  -  ABANDONED MANSION";
-    const int subW = MeasureText(sub, 20);
-    DrawText(sub, sw / 2 - subW / 2, sh / 7 + 92, 20, Color{190, 175, 185, 255});
+    const char* sub = "SURVIVAL HORROR  -  ESCAPE THE HAUNTED MANSION";
+    const int subW = MeasureText(sub, 19);
+    DrawText(sub, sw / 2 - subW / 2, sh / 8 + 78, 19, Color{190, 175, 185, 255});
 
-    const int boxW = 580;
-    const int boxH = 215;
+    const int boxW = 600;
+    const int boxH = 148;
     const int boxX = sw / 2 - boxW / 2;
-    const int boxY = sh / 2 - 70;
+    const int boxY = sh / 2 - 90;
     DrawRectangle(boxX, boxY, boxW, boxH, Color{18, 15, 22, 230});
     DrawRectangleLines(boxX, boxY, boxW, boxH, Color{95, 60, 75, 220});
 
-    DrawText("OBJECTIVE: Solve 10 Math Door Stages and escape via the Exit Door.", boxX + 24, boxY + 20, 17, GOLD);
-    DrawText("WASD : Move     |   SHIFT : Sprint     |   MOUSE : Look", boxX + 24, boxY + 56, 17, LIGHTGRAY);
-    DrawText("E / LMB : Choose Answer Door, Collect Bags/Eyes, Escape", boxX + 24, boxY + 86, 17, LIGHTGRAY);
-    DrawText("Q / RMB : Use Eye Rune (See through Krasue's eyes!)", boxX + 24, boxY + 116, 17, Color{220, 155, 245, 255});
-    DrawText("F : Toggle Flashlight    |    M : Minimap    |    ESC : Pause", boxX + 24, boxY + 146, 17, LIGHTGRAY);
-    DrawText("Wrong answers alert Krasue! When RUN! flashes, sprint away!", boxX + 24, boxY + 178, 17, Color{235, 80, 90, 255});
+    DrawText("Trapped inside a haunted mansion with an active ghost (Krasue).", boxX + 24, boxY + 20, 17, LIGHTGRAY);
+    DrawText("Solve 10 math challenges by choosing the right door (A, B, or C).", boxX + 24, boxY + 48, 17, GOLD);
+    DrawText("Choose wrong, or let Krasue catch you, and the nightmare ends.", boxX + 24, boxY + 76, 17, Color{235, 80, 90, 255});
+    const char* bestStr = TextFormat("BEST RECORD:  %d / 10 Challenges   |   Escapes: %d",
+                                     saveRecord_.bestCompletedChallenges, saveRecord_.totalEscapes);
+    DrawText(bestStr, boxX + 24, boxY + 110, 16, Color{165, 220, 185, 255});
 
-    if (DrawButton(Rectangle{static_cast<float>(sw / 2 - 130), static_cast<float>(boxY + boxH + 28), 260, 50}, "ENTER MANSION")) {
+    const float btnX = static_cast<float>(sw / 2 - 130);
+    const float btnY = static_cast<float>(boxY + boxH + 26);
+    if (DrawButton(Rectangle{btnX, btnY, 260, 48}, "PLAY")) {
         StartNewRun();
     }
-    if (DrawButton(Rectangle{static_cast<float>(sw / 2 - 130), static_cast<float>(boxY + boxH + 92), 260, 46}, "QUIT")) {
+    if (DrawButton(Rectangle{btnX, btnY + 60, 260, 46}, "CONTROLS")) {
+        screen_ = ScreenState::Controls;
+    }
+    if (DrawButton(Rectangle{btnX, btnY + 118, 260, 46}, "EXIT")) {
         shouldQuit_ = true;
+    }
+}
+
+void GameApp::DrawControls() {
+    const int sw = GetScreenWidth();
+    const int sh = GetScreenHeight();
+    ClearBackground(Color{9, 7, 12, 255});
+
+    const char* title = "CONTROLS & SURVIVAL GUIDE";
+    const int tw = MeasureText(title, 44);
+    DrawText(title, sw / 2 - tw / 2, sh / 8, 44, Color{215, 32, 46, 255});
+
+    const int boxW = 640;
+    const int boxH = 260;
+    const int boxX = sw / 2 - boxW / 2;
+    const int boxY = sh / 2 - 125;
+    DrawRectangle(boxX, boxY, boxW, boxH, Color{18, 15, 22, 235});
+    DrawRectangleLines(boxX, boxY, boxW, boxH, Color{95, 60, 75, 220});
+
+    DrawText("W A S D : Move around the mansion", boxX + 28, boxY + 24, 19, LIGHTGRAY);
+    DrawText("MOUSE : Look around", boxX + 28, boxY + 56, 19, LIGHTGRAY);
+    DrawText("SHIFT : Sprint (uses stamina; sprinting creates noise)", boxX + 28, boxY + 88, 19, LIGHTGRAY);
+    DrawText("E / LEFT CLICK : Choose Door A/B/C, Open Doors, Collect Items", boxX + 28, boxY + 120, 19, GOLD);
+    DrawText("Q / RIGHT CLICK : Use Eye Rune (see through Krasue's eyes)", boxX + 28, boxY + 152, 19, Color{220, 155, 245, 255});
+    DrawText("F : Toggle Flashlight    |    M : Toggle Minimap", boxX + 28, boxY + 184, 19, LIGHTGRAY);
+    DrawText("ESC : Pause Game", boxX + 28, boxY + 216, 19, LIGHTGRAY);
+
+    if (DrawButton(Rectangle{static_cast<float>(sw / 2 - 130), static_cast<float>(boxY + boxH + 28), 260, 48}, "RETURN TO MENU")) {
+        screen_ = ScreenState::Menu;
     }
 }
 
@@ -396,23 +459,31 @@ void GameApp::DrawEndScreen(bool victory) {
     const int sh = GetScreenHeight();
     ClearBackground(victory ? Color{8, 18, 14, 255} : Color{22, 5, 8, 255});
 
-    const char* title = victory ? "YOU ESCAPED!" : "CAUGHT BY KRASUE";
+    const char* title = victory ? "YOU ESCAPED!" : "GAME OVER";
     const Color titleColor = victory ? Color{110, 245, 145, 255} : Color{230, 30, 40, 255};
-    const int tw = MeasureText(title, 60);
-    DrawText(title, sw / 2 - tw / 2, sh / 4, 60, titleColor);
+    const int tw = MeasureText(title, 64);
+    DrawText(title, sw / 2 - tw / 2, sh / 5, 64, titleColor);
 
-    const char* stats1 = TextFormat("Math Stages: %d / %d   |   Money Bags: %d / %d",
+    const char* reason = victory
+        ? "You solved all 10 equations and escaped the haunted mansion."
+        : (sim_.WasWrongDoorDeath()
+            ? "You chose the wrong door... The ghost has caught you."
+            : "Krasue caught you in the dark...");
+    DrawText(reason, sw / 2 - MeasureText(reason, 22) / 2, sh / 5 + 78, 22, Color{235, 215, 215, 255});
+
+    const char* stats1 = TextFormat("Completed Challenges: %d / %d   |   Best Record: %d / %d",
                                     sim_.StagesCompleted(), sim_.TotalStages(),
-                                    sim_.BagsCollected(), sim_.TotalBags());
-    const char* stats2 = TextFormat("Time: %.1f s   |   Wrong Doors: %d   |   Eyes Used: %d",
-                                    sim_.ElapsedTime(), sim_.WrongAttempts(), sim_.EyesUsed());
-    DrawText(stats1, sw / 2 - MeasureText(stats1, 26) / 2, sh / 2 - 48, 26, RAYWHITE);
-    DrawText(stats2, sw / 2 - MeasureText(stats2, 22) / 2, sh / 2 - 10, 22, LIGHTGRAY);
+                                    saveRecord_.bestCompletedChallenges, sim_.TotalStages());
+    const char* stats2 = TextFormat("Time: %.1f s   |   Money Bags: %d / %d   |   Eyes Used: %d",
+                                    sim_.ElapsedTime(), sim_.BagsCollected(), sim_.TotalBags(), sim_.EyesUsed());
+    DrawText(stats1, sw / 2 - MeasureText(stats1, 24) / 2, sh / 2 - 36, 24, RAYWHITE);
+    DrawText(stats2, sw / 2 - MeasureText(stats2, 20) / 2, sh / 2 + 2, 20, LIGHTGRAY);
 
-    if (DrawButton(Rectangle{static_cast<float>(sw / 2 - 130), static_cast<float>(sh / 2 + 52), 260, 50}, "PLAY AGAIN")) {
+    const char* primaryLabel = victory ? "PLAY AGAIN" : "RESTART";
+    if (DrawButton(Rectangle{static_cast<float>(sw / 2 - 130), static_cast<float>(sh / 2 + 58), 260, 50}, primaryLabel)) {
         StartNewRun();
     }
-    if (DrawButton(Rectangle{static_cast<float>(sw / 2 - 130), static_cast<float>(sh / 2 + 116), 260, 48}, "MAIN MENU")) {
+    if (DrawButton(Rectangle{static_cast<float>(sw / 2 - 130), static_cast<float>(sh / 2 + 122), 260, 48}, "RETURN TO MENU")) {
         screen_ = ScreenState::Menu;
     }
 }

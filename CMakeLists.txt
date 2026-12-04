@@ -20,6 +20,8 @@ add_library(eyes_core STATIC
     src/core/PlayerLogic.cpp
     src/core/KrasueAI.cpp
     src/core/MathQuiz.cpp
+    src/core/QuestionManager.cpp
+    src/core/SaveData.cpp
     src/core/GameSimulation.cpp
 )
 target_include_directories(eyes_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
