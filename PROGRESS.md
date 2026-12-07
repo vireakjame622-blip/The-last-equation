@@ -1,17 +1,10 @@
-# PROGRESS.md — Development Log
+# PROGRESS.md — Full Rebuild Summary
 
-## Baseline Audit
-- Existing project copied from `../cpppro` into `The last equation` (leaving `../cpppro` untouched as backup).
-- Git repository initialized on `master` with development work on branch `feat/the-last-equation`.
-- Baseline build (`cmake -S . -B build -G Ninja` + `cmake --build build`) and `EyesCoreTests` verified passing.
+## Deleted Outdated Files
+- Removed previous `EYES` gameplay files: `KrasueAI.*`, `Pathfinder.*`, `WorldMap.*`, `PlayerLogic.*`, `GameSimulation.*`, `MathQuiz.*`, `GameApp.*`, `AudioSystem.*`, `assets/maps/mansion_floor1.txt`, and obsolete `build/eyes_horror.exe` / `build/eyes_tests.exe`.
 
-## Implemented Updates
-- **Mathematics & File I/O:**
-  - Upgraded `MathQuestion` to string-based choices supporting integers, negative numbers, and fractions.
-  - Added `QuestionSource` interface, 10-tier `MathQuiz`, `QuestionManager` (`assets/questions.txt` with 30 validated questions), and `SaveManager` (`savegame.txt`).
-- **Three-Door Horror Rules:**
-  - Updated `StageDoorOption` with `A`, `B`, `C` labels.
-  - Updated `GameSimulation::Step` so incorrect doors trigger the ghost jumpscare and Game Over (`WasWrongDoorDeath()`), while correct doors open, advance stages, and unlock the Exit Door after Stage 10.
-- **UI & Screens:**
-  - Updated `GameApp` title to **THE LAST EQUATION**, added `Controls` screen, `Play / Controls / Exit` menu buttons, `Restart / Return to Menu` Game Over buttons, and `Completed Challenges: 10/10` Victory screen.
-  - Updated `HudRenderer` to display `DOOR A / B / C : <answer>` badges and `STAGE X / 10`.
+## Preserved Assets & Infrastructure
+- Preserved `assets/shaders/horror.vs` & `assets/shaders/horror.fs`, `assets/questions.txt`, procedural texture/audio synthesis, Git history (with tag `backup-eyes-edition`), and raylib 6.0 CMake setup.
+
+## New Game Implementation
+- Built **The Last Equation** (`the_last_equation.exe`) from scratch around the linear 10-stage haunted house, physical `A/B/C` doors, safe corridors, and dark haunted rooms where the ghost only appears after the player enters an incorrect room.

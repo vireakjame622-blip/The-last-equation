@@ -1,348 +1,313 @@
 #include "render/Renderer3D.hpp"
 
+#include "raymath.h"
+#include "rlgl.h"
+
+#include <algorithm>
 #include <cmath>
 
-namespace eyes {
+namespace tle {
 
 namespace {
 
-Vector3 ToRaylib(Vec3f v) noexcept {
+Vector3 ToRaylib(Vec3f v) {
     return Vector3{v.x, v.y, v.z};
 }
 
-Vector3 AddVec3(Vector3 a, Vector3 b) noexcept {
-    return Vector3{a.x + b.x, a.y + b.y, a.z + b.z};
-}
-
-void DrawScaledTexturedModel(Model& model, const Texture2D& tex, Vector3 pos,
-                             Vector3 scale, float rotYDeg, Color tint) {
-    model.materials[0].maps[MATERIAL_MAP_DIFFUSE].texture = tex;
-    DrawModelEx(model, pos, Vector3{0.0f, 1.0f, 0.0f}, rotYDeg, scale, tint);
+void DrawTexturedBox(Model& cube, const Texture2D& tex, Vector3 center, Vector3 size, Color tint) {
+    cube.materials[0].maps[MATERIAL_MAP_DIFFUSE].texture = tex;
+    const Matrix matScale = MatrixScale(size.x, size.y, size.z);
+    const Matrix matTrans = MatrixTranslate(center.x, center.y, center.z);
+    cube.transform = MatrixMultiply(matScale, matTrans);
+    DrawModel(cube, Vector3{0.0f, 0.0f, 0.0f}, 1.0f, tint);
+    cube.transform = MatrixIdentity();
 }
 
 } // namespace
 
-Renderer3D::~Renderer3D() {
-    Shutdown();
-}
-
-bool Renderer3D::Initialize(AssetManager& /*assets*/, int screenWidth, int screenHeight) {
+bool Renderer3D::Initialize(AssetManager& assets, int screenWidth, int screenHeight) {
+    (void)assets;
     ResizeRenderTarget(screenWidth, screenHeight);
-    return IsRenderTextureValid(eyeTarget_);
-}
-
-void Renderer3D::Shutdown() {
-    if (IsRenderTextureValid(eyeTarget_)) {
-        UnloadRenderTexture(eyeTarget_);
-        eyeTarget_ = {};
-    }
+    return true;
 }
 
 void Renderer3D::ResizeRenderTarget(int screenWidth, int screenHeight) {
-    if (screenWidth <= 0 || screenHeight <= 0) {
-        return;
+    const int w = std::max(320, screenWidth);
+    const int h = std::max(200, screenHeight);
+    if (hasRenderTarget_) {
+        UnloadRenderTexture(sceneTarget_);
+        hasRenderTarget_ = false;
     }
-    if (targetWidth_ == screenWidth && targetHeight_ == screenHeight && IsRenderTextureValid(eyeTarget_)) {
-        return;
-    }
-    if (IsRenderTextureValid(eyeTarget_)) {
-        UnloadRenderTexture(eyeTarget_);
-    }
-    eyeTarget_ = LoadRenderTexture(screenWidth, screenHeight);
-    targetWidth_ = screenWidth;
-    targetHeight_ = screenHeight;
+    sceneTarget_ = LoadRenderTexture(w, h);
+    hasRenderTarget_ = IsRenderTextureValid(sceneTarget_);
 }
 
-Camera3D Renderer3D::BuildPlayerCamera(const GameSimulation& sim, float timeSec, bool isJumpscare) const {
-    const Vec3f eye = sim.Player().EyePosition();
-    const Vec3f dir = sim.Player().LookDirection();
-    const float threat = sim.Monster().ThreatLevel();
+void Renderer3D::Shutdown() {
+    if (hasRenderTarget_) {
+        UnloadRenderTexture(sceneTarget_);
+        hasRenderTarget_ = false;
+    }
+}
 
-    Vector3 camPos = ToRaylib(eye);
-    Vector3 lookTarget = AddVec3(camPos, ToRaylib(dir));
+Camera3D Renderer3D::BuildPlayerCamera(const LevelManager& level, float timeSec) const {
+    const Vec3f eye = level.GetPlayer().EyePosition();
+    const Vec3f dir = level.GetPlayer().LookDirection();
+    const Ghost& ghost = level.GetGhost();
 
-    if (isJumpscare) {
-        const Vec3f mEye = sim.Monster().EyePosition();
-        const float shakeX = std::sin(timeSec * 65.0f) * 0.08f;
-        const float shakeY = std::cos(timeSec * 52.0f) * 0.08f;
-        lookTarget = Vector3{mEye.x + shakeX, mEye.y + shakeY, mEye.z};
-    } else if (threat > 0.35f) {
-        const float amp = (threat - 0.35f) * 0.04f;
-        camPos.x += std::sin(timeSec * 37.0f) * amp;
-        camPos.y += std::cos(timeSec * 43.0f) * amp;
+    Vec3f camPos = eye;
+    Vec3f target{eye.x + dir.x, eye.y + dir.y, eye.z + dir.z};
+
+    if (ghost.IsAttacking()) {
+        // Dramatic camera shake and pull toward the attacking ghost.
+        const float shakeX = std::sin(timeSec * 58.0f) * 0.06f;
+        const float shakeY = std::cos(timeSec * 47.0f) * 0.06f;
+        camPos.x += shakeX;
+        camPos.y += shakeY;
+        const Vec3f gPos = ghost.Position();
+        target = Vec3f{gPos.x + shakeX * 0.5f, 1.58f + shakeY * 0.5f, gPos.z};
+    } else if (level.Outcome() == GameOutcome::TrappedInHauntedRoom && ghost.IsVisible()) {
+        // Subtle dread pull toward the ghost as it approaches.
+        const Vec3f gPos = ghost.Position();
+        target = Vec3f{
+            Lerp(target.x, gPos.x, 0.25f),
+            Lerp(target.y, 1.55f, 0.25f),
+            Lerp(target.z, gPos.z, 0.25f)
+        };
     }
 
     Camera3D cam{};
-    cam.position = camPos;
-    cam.target = lookTarget;
+    cam.position = ToRaylib(camPos);
+    cam.target = ToRaylib(target);
     cam.up = Vector3{0.0f, 1.0f, 0.0f};
-    cam.fovy = isJumpscare ? 72.0f : (sim.Player().IsSprinting() ? 66.0f : 62.0f);
+    cam.fovy = ghost.IsAttacking() ? 78.0f : 68.0f;
     cam.projection = CAMERA_PERSPECTIVE;
     return cam;
 }
 
-Camera3D Renderer3D::BuildMonsterCamera(const GameSimulation& sim, float timeSec) const {
-    const Vec3f mEye = sim.Monster().EyePosition();
-    const Vec3f mDir = sim.Monster().LookDirection();
-    const Vec3f ahead{mEye.x + mDir.x * 1.0f, mEye.y + mDir.y, mEye.z + mDir.z * 1.0f};
-
-    Camera3D cam{};
-    cam.position = ToRaylib(mEye);
-    cam.target = Vector3{
-        ahead.x + std::sin(timeSec * 8.0f) * 0.03f,
-        ahead.y + std::cos(timeSec * 6.0f) * 0.02f,
-        ahead.z
-    };
-    cam.up = Vector3{0.0f, 1.0f, 0.0f};
-    cam.fovy = 72.0f;
-    cam.projection = CAMERA_PERSPECTIVE;
-    return cam;
-}
-
-void Renderer3D::UpdateShaderUniforms(const GameSimulation& sim, AssetManager& assets,
-                                      const Camera3D& activeCam, float timeSec, bool eyeVision) const {
+void Renderer3D::UpdateShaderUniforms(const LevelManager& level, AssetManager& assets,
+                                      const Camera3D& cam, float timeSec) const {
     const Shader& sh = assets.HorrorShader();
-
-    const Vector3 viewPos = activeCam.position;
+    const Vector3 viewPos = cam.position;
     SetShaderValue(sh, assets.LocViewPos(), &viewPos, SHADER_UNIFORM_VEC3);
 
-    const Vec3f playerEye = sim.Player().EyePosition();
-    const Vec3f playerDir = sim.Player().LookDirection();
-    const Vector3 flashPos = ToRaylib(playerEye);
-    const Vector3 flashDir = ToRaylib(playerDir);
+    const Vector3 flashPos = ToRaylib(level.GetPlayer().EyePosition());
+    const Vector3 flashDir = ToRaylib(level.GetPlayer().LookDirection());
     SetShaderValue(sh, assets.LocFlashPos(), &flashPos, SHADER_UNIFORM_VEC3);
     SetShaderValue(sh, assets.LocFlashDir(), &flashDir, SHADER_UNIFORM_VEC3);
 
-    // Subtle flashlight flicker when Krasue is very close.
-    float flashStrength = (!eyeVision && sim.Player().IsFlashlightOn()) ? 1.0f : 0.0f;
-    const float threat = sim.Monster().ThreatLevel();
-    if (flashStrength > 0.0f && threat > 0.55f) {
-        const float wave = std::sin(timeSec * 31.0f) * std::sin(timeSec * 19.0f);
-        if (wave > 0.55f) {
-            flashStrength = 0.22f;
+    float flashActive = level.GetPlayer().IsFlashlightOn() ? 1.0f : 0.0f;
+    if (flashActive > 0.0f && level.Outcome() == GameOutcome::TrappedInHauntedRoom) {
+        const float flicker = std::sin(timeSec * 33.0f) * std::sin(timeSec * 21.0f);
+        if (flicker > 0.35f) {
+            flashActive = 0.15f;
         }
     }
-    SetShaderValue(sh, assets.LocFlashActive(), &flashStrength, SHADER_UNIFORM_FLOAT);
+    SetShaderValue(sh, assets.LocFlashActive(), &flashActive, SHADER_UNIFORM_FLOAT);
 
-    const Vector3 monsterPos = ToRaylib(sim.Monster().EyePosition());
+    const Ghost& ghost = level.GetGhost();
+    const Vector3 monsterPos{ghost.Position().x, 1.55f, ghost.Position().z};
+    const float monsterGlow = ghost.IsVisible() ? (0.85f * ghost.VisibilityAlpha()) : 0.0f;
     SetShaderValue(sh, assets.LocMonsterPos(), &monsterPos, SHADER_UNIFORM_VEC3);
-    const float monsterGlow = eyeVision ? 0.25f : 1.0f;
     SetShaderValue(sh, assets.LocMonsterGlow(), &monsterGlow, SHADER_UNIFORM_FLOAT);
 
-    const Vector4 fogColor = eyeVision
-        ? Vector4{0.12f, 0.025f, 0.10f, 1.0f}
-        : Vector4{0.035f, 0.040f, 0.055f, 1.0f};
+    const Vector4 fogColor = (level.Outcome() == GameOutcome::TrappedInHauntedRoom)
+        ? Vector4{0.05f, 0.01f, 0.015f, 1.0f}
+        : Vector4{0.03f, 0.035f, 0.048f, 1.0f};
     SetShaderValue(sh, assets.LocFogColor(), &fogColor, SHADER_UNIFORM_VEC4);
 
-    const float fogDensity = eyeVision ? 0.080f : 0.092f;
+    const float fogDensity = (level.Outcome() == GameOutcome::TrappedInHauntedRoom) ? 0.12f : 0.075f;
     SetShaderValue(sh, assets.LocFogDensity(), &fogDensity, SHADER_UNIFORM_FLOAT);
 
-    const float eyeFlag = eyeVision ? 1.0f : 0.0f;
-    SetShaderValue(sh, assets.LocEyeVision(), &eyeFlag, SHADER_UNIFORM_FLOAT);
+    const float eyeVision = 0.0f;
+    SetShaderValue(sh, assets.LocEyeVision(), &eyeVision, SHADER_UNIFORM_FLOAT);
 
-    const float ambient = eyeVision ? 0.52f : 0.32f;
+    const float ambient = (level.Outcome() == GameOutcome::TrappedInHauntedRoom) ? 0.16f : 0.30f;
     SetShaderValue(sh, assets.LocAmbientLevel(), &ambient, SHADER_UNIFORM_FLOAT);
 }
 
-void Renderer3D::DrawSceneGeometry(const GameSimulation& sim, AssetManager& assets,
-                                   const Camera3D& activeCam, float timeSec, bool drawMonster) const {
-    const WorldMap& map = sim.Map();
-    const float ts = WorldMap::kTileSize;
-    const float wh = WorldMap::kWallHeight;
-    constexpr float kCullDistSq = 28.0f * 28.0f;
-
+void Renderer3D::DrawRooms(const LevelManager& level, AssetManager& assets,
+                           const Camera3D& cam, float timeSec) const {
+    constexpr float kWallH = 3.4f;
+    constexpr float kCullDist = 36.0f;
     Model& cube = assets.CubeModel();
     Model& plane = assets.FloorModel();
 
-    for (int z = 0; z < map.Height(); ++z) {
-        for (int x = 0; x < map.Width(); ++x) {
-            const Vec2f center = map.CellToWorldCenter(Vec2i{x, z});
-            const float dx = center.x - activeCam.position.x;
-            const float dz = center.z - activeCam.position.z;
-            if (dx * dx + dz * dz > kCullDistSq) {
-                continue;
-            }
-
-            const TileType tile = map.GetTile(x, z);
-            if (tile == TileType::Wall) {
-                DrawScaledTexturedModel(
-                    cube, assets.WallTexture(),
-                    Vector3{center.x, wh * 0.5f, center.z},
-                    Vector3{ts, wh, ts}, 0.0f, WHITE
-                );
-                continue;
-            }
-
-            // Floor tile.
-            DrawScaledTexturedModel(
-                plane, assets.FloorTexture(),
-                Vector3{center.x, 0.0f, center.z},
-                Vector3{ts, 1.0f, ts}, 0.0f, WHITE
-            );
-            // Ceiling tile (flipped 180 deg around Z? Plane faces +Y, so draw thin ceiling slab).
-            DrawScaledTexturedModel(
-                cube, assets.CeilingTexture(),
-                Vector3{center.x, wh + 0.05f, center.z},
-                Vector3{ts, 0.1f, ts}, 0.0f, WHITE
-            );
-
-            if (tile == TileType::Door) {
-                // Upper doorway lintel.
-                DrawScaledTexturedModel(
-                    cube, assets.WallTexture(),
-                    Vector3{center.x, wh - 0.32f, center.z},
-                    Vector3{ts, 0.64f, ts}, 0.0f, WHITE
-                );
-            }
-        }
-    }
-
-    // Hinged doors with smooth opening animation.
-    for (const DoorState& door : map.Doors()) {
-        const Vec2f center = map.CellToWorldCenter(door.cell);
-        const float dx = center.x - activeCam.position.x;
-        const float dz = center.z - activeCam.position.z;
-        if (dx * dx + dz * dz > kCullDistSq) {
+    for (const Room& room : level.Rooms()) {
+        const AABB2D& fb = room.FloorBounds();
+        const float centerZ = (fb.minZ + fb.maxZ) * 0.5f;
+        if (std::abs(centerZ - cam.position.z) > kCullDist) {
             continue;
         }
 
-        const float doorHeight = wh - 0.65f;
-        const float doorWidth = ts * 0.96f;
-        const float doorThick = 0.20f;
-        const float halfLen = doorWidth * 0.5f;
-        const float angleRad = door.openRatio * 1.48f; // ~85 deg swing
-        const float angleDeg = angleRad * RAD2DEG;
+        const float centerX = (fb.minX + fb.maxX) * 0.5f;
+        const float sizeX = fb.maxX - fb.minX;
+        const float sizeZ = fb.maxZ - fb.minZ;
+        const Color roomTint = room.IsDarkRoom() ? Color{95, 90, 100, 255} : Color{215, 205, 195, 255};
 
-        Vector3 doorPos{};
-        Vector3 doorScale{};
-        if (door.horizontalAxis) {
-            const float hingeX = center.x - halfLen;
-            doorPos = Vector3{
-                hingeX + halfLen * std::cos(angleRad),
-                doorHeight * 0.5f,
-                center.z - halfLen * std::sin(angleRad)
-            };
-            doorScale = Vector3{doorWidth, doorHeight, doorThick};
-        } else {
-            const float hingeZ = center.z - halfLen;
-            doorPos = Vector3{
-                center.x + halfLen * std::sin(angleRad),
-                doorHeight * 0.5f,
-                hingeZ + halfLen * std::cos(angleRad)
-            };
-            doorScale = Vector3{doorThick, doorHeight, doorWidth};
+        // Floor
+        plane.materials[0].maps[MATERIAL_MAP_DIFFUSE].texture = assets.FloorTexture();
+        plane.transform = MatrixMultiply(MatrixScale(sizeX, 1.0f, sizeZ),
+                                         MatrixTranslate(centerX, 0.0f, centerZ));
+        DrawModel(plane, Vector3{0.0f, 0.0f, 0.0f}, 1.0f, roomTint);
+        plane.transform = MatrixIdentity();
+
+        // Ceiling
+        plane.materials[0].maps[MATERIAL_MAP_DIFFUSE].texture = assets.CeilingTexture();
+        plane.transform = MatrixMultiply(
+            MatrixMultiply(MatrixRotateX(PI), MatrixScale(sizeX, 1.0f, sizeZ)),
+            MatrixTranslate(centerX, kWallH, centerZ));
+        DrawModel(plane, Vector3{0.0f, 0.0f, 0.0f}, 1.0f, roomTint);
+        plane.transform = MatrixIdentity();
+
+        // Walls
+        for (const AABB2D& w : room.Walls()) {
+            const float wx = (w.minX + w.maxX) * 0.5f;
+            const float wz = (w.minZ + w.maxZ) * 0.5f;
+            const float sx = w.maxX - w.minX;
+            const float sz = w.maxZ - w.minZ;
+            DrawTexturedBox(cube, assets.WallTexture(),
+                            Vector3{wx, kWallH * 0.5f, wz},
+                            Vector3{sx, kWallH, sz}, roomTint);
         }
 
-        DrawScaledTexturedModel(cube, assets.DoorTexture(), doorPos, doorScale, angleDeg, WHITE);
-    }
-
-    // Exit door mounted on the south boundary of the foyer.
-    {
-        const Vec2f exitCenter = map.CellToWorldCenter(map.ExitCell());
-        const Color exitTint = sim.IsExitUnlocked() ? Color{140, 255, 165, 255} : Color{255, 130, 130, 255};
-        DrawScaledTexturedModel(
-            cube, assets.ExitDoorTexture(),
-            Vector3{exitCenter.x, 1.35f, exitCenter.z + ts * 0.45f},
-            Vector3{ts * 0.85f, 2.7f, 0.22f}, 0.0f, exitTint
-        );
-    }
-
-    // Collectibles: rotating Money Bags & hovering Eye Runes.
-    for (std::size_t i = 0; i < sim.Collectibles().size(); ++i) {
-        const auto& item = sim.Collectibles()[i];
-        if (item.collected) {
-            continue;
+        // Flickering warm wall lanterns
+        for (std::size_t i = 0; i < room.Lanterns().size(); ++i) {
+            const Vec3f& lp = room.Lanterns()[i];
+            const float pulse = 0.82f + 0.18f * std::sin(timeSec * 9.5f + static_cast<float>(i) * 1.7f);
+            const unsigned char r = static_cast<unsigned char>(255 * pulse);
+            const unsigned char g = static_cast<unsigned char>(175 * pulse);
+            const unsigned char b = static_cast<unsigned char>(85 * pulse);
+            DrawCube(Vector3{lp.x, lp.y, lp.z}, 0.18f, 0.24f, 0.18f, Color{r, g, b, 255});
         }
-        const float dx = item.position.x - activeCam.position.x;
-        const float dz = item.position.z - activeCam.position.z;
-        if (dx * dx + dz * dz > kCullDistSq) {
-            continue;
-        }
-
-        const float bob = std::sin(timeSec * 2.6f + static_cast<float>(i)) * 0.08f;
-        const float spin = timeSec * 55.0f + static_cast<float>(i) * 28.0f;
-        if (item.kind == CollectibleSpawn::Kind::MoneyBag) {
-            DrawScaledTexturedModel(
-                cube, assets.BagTexture(),
-                Vector3{item.position.x, item.position.y + bob, item.position.z},
-                Vector3{0.48f, 0.54f, 0.36f}, spin, WHITE
-            );
-            // Tied pouch top knot.
-            DrawScaledTexturedModel(
-                cube, assets.BagTexture(),
-                Vector3{item.position.x, item.position.y + 0.31f + bob, item.position.z},
-                Vector3{0.22f, 0.14f, 0.22f}, spin, Color{220, 195, 120, 255}
-            );
-        } else {
-            DrawScaledTexturedModel(
-                cube, assets.EyeTexture(),
-                Vector3{item.position.x, item.position.y + bob, item.position.z},
-                Vector3{0.46f, 0.46f, 0.12f}, spin, WHITE
-            );
-        }
-    }
-
-    if (drawMonster) {
-        DrawKrasue(sim, assets, timeSec);
     }
 }
 
-void Renderer3D::DrawKrasue(const GameSimulation& sim, AssetManager& assets, float timeSec) const {
-    const Vec3f eye = sim.Monster().EyePosition();
-    // Face texture is centered along u=0.5 (-Z of unit sphere); align front to Krasue's yaw.
-    const float yawDeg = -sim.Monster().Yaw() * RAD2DEG - 90.0f;
+void Renderer3D::DrawDoors(const LevelManager& level, AssetManager& assets) const {
+    const float camZ = level.GetPlayer().Position().z;
+    const int targeted = level.FindTargetedDoor();
+    Model& cube = assets.CubeModel();
+
+    for (std::size_t i = 0; i < level.Doors().size(); ++i) {
+        const Door& d = level.Doors()[i];
+        const Vec3f c = d.Center();
+        if (std::abs(c.z - camZ) > 36.0f) {
+            continue;
+        }
+
+        // Upper door lintel above 2.6m doorway up to 3.4m ceiling.
+        DrawTexturedBox(cube, assets.WallTexture(),
+                        Vector3{c.x, 3.0f, c.z},
+                        Vector3{Door::kDoorWidth + 0.2f, 0.8f, 0.4f}, Color{190, 180, 170, 255});
+
+        // Swinging wooden door leaf hinged on left jamb (X - kDoorWidth*0.5f)
+        const float angle = -d.OpenRatio() * (PI * 0.48f);
+        const float hingeX = c.x - Door::kDoorWidth * 0.5f;
+        const float hingeZ = c.z;
+        const bool isTarget = (static_cast<int>(i) == targeted);
+        const Color doorTint = isTarget ? Color{255, 232, 165, 255} : Color{225, 210, 195, 255};
+
+        rlPushMatrix();
+        rlTranslatef(hingeX, 0.0f, hingeZ);
+        rlRotatef(angle * RAD2DEG, 0.0f, 1.0f, 0.0f);
+        DrawTexturedBox(cube, assets.DoorTexture(),
+                        Vector3{Door::kDoorWidth * 0.5f, Door::kDoorHeight * 0.5f, 0.0f},
+                        Vector3{Door::kDoorWidth, Door::kDoorHeight, 0.12f}, doorTint);
+        rlPopMatrix();
+    }
+}
+
+void Renderer3D::DrawEscapeGate(const LevelManager& level, AssetManager& assets, float timeSec) const {
+    const Vec3f gate = level.EscapeGatePosition();
+    if (std::abs(gate.z - level.GetPlayer().Position().z) > 38.0f) {
+        return;
+    }
+    Model& cube = assets.CubeModel();
+    const float glow = 0.78f + 0.22f * std::sin(timeSec * 3.5f);
+    const Color exitTint{
+        static_cast<unsigned char>(130 * glow),
+        static_cast<unsigned char>(245 * glow),
+        static_cast<unsigned char>(165 * glow),
+        255
+    };
+    DrawTexturedBox(cube, assets.ExitDoorTexture(),
+                    Vector3{gate.x, 1.45f, gate.z},
+                    Vector3{2.4f, 2.9f, 0.28f}, exitTint);
+}
+
+void Renderer3D::DrawGhost(const Ghost& ghost, AssetManager& assets, float timeSec) const {
+    if (!ghost.IsVisible()) {
+        return;
+    }
+
+    const Vec3f pos = ghost.Position();
+    const float phase = ghost.AnimPhase();
+    const float hover = std::sin(phase) * 0.09f;
+    const float alpha = static_cast<unsigned char>(255.0f * ghost.VisibilityAlpha());
+    const unsigned char a = static_cast<unsigned char>(std::clamp(static_cast<int>(alpha), 0, 255));
 
     Model& sphere = assets.SphereModel();
     Model& cube = assets.CubeModel();
 
-    // Pale ghostly floating head.
-    DrawScaledTexturedModel(
-        sphere, assets.KrasueFaceTexture(),
-        Vector3{eye.x, eye.y, eye.z},
-        Vector3{0.62f, 0.76f, 0.62f}, yawDeg, WHITE
-    );
+    rlPushMatrix();
+    rlTranslatef(pos.x, 0.0f, pos.z);
+    rlRotatef(-ghost.Yaw() * RAD2DEG, 0.0f, 1.0f, 0.0f);
 
-    // Trailing dark crimson tendrils hovering below the head (classic Krasue silhouette).
-    for (int t = 0; t < 4; ++t) {
-        const float angle = timeSec * 3.5f + static_cast<float>(t) * 1.57f;
-        const float ox = std::cos(angle) * 0.14f;
-        const float oz = std::sin(angle) * 0.14f;
-        const float len = 0.72f + 0.14f * std::sin(timeSec * 5.0f + static_cast<float>(t));
-        DrawScaledTexturedModel(
-            cube, assets.DarkTendrilTexture(),
-            Vector3{eye.x + ox, eye.y - 0.56f, eye.z + oz},
-            Vector3{0.10f, len, 0.10f}, yawDeg + static_cast<float>(t) * 20.0f, WHITE
-        );
-    }
+    // Spectral head
+    sphere.materials[0].maps[MATERIAL_MAP_DIFFUSE].texture = assets.GhostFaceTexture();
+    sphere.transform = MatrixMultiply(MatrixScale(0.56f, 0.66f, 0.56f),
+                                      MatrixTranslate(0.0f, 1.68f + hover, 0.0f));
+    DrawModel(sphere, Vector3{0.0f, 0.0f, 0.0f}, 1.0f, Color{240, 230, 235, a});
+    sphere.transform = MatrixIdentity();
+
+    // Tattered dark robe body
+    DrawTexturedBox(cube, assets.GhostRobeTexture(),
+                    Vector3{0.0f, 0.85f + hover * 0.5f, 0.0f},
+                    Vector3{0.58f, 1.35f, 0.34f}, Color{45, 32, 42, a});
+
+    // Reaching arms (lunge forward during Attacking)
+    const float reachZ = ghost.IsAttacking() ? -0.45f : -0.25f;
+    const float armWave = std::sin(timeSec * 14.0f) * 0.08f;
+    DrawTexturedBox(cube, assets.GhostRobeTexture(),
+                    Vector3{-0.36f, 1.28f + hover + armWave, reachZ},
+                    Vector3{0.14f, 0.14f, 0.65f}, Color{190, 175, 175, a});
+    DrawTexturedBox(cube, assets.GhostRobeTexture(),
+                    Vector3{0.36f, 1.28f + hover - armWave, reachZ},
+                    Vector3{0.14f, 0.14f, 0.65f}, Color{190, 175, 175, a});
+
+    rlPopMatrix();
 }
 
-void Renderer3D::RenderWorld(const GameSimulation& sim, AssetManager& assets, float timeSec, bool isJumpscare) {
-    if (sim.IsEyeVisionActive() && !isJumpscare) {
-        const Camera3D monsterCam = BuildMonsterCamera(sim, timeSec);
-        UpdateShaderUniforms(sim, assets, monsterCam, timeSec, true);
+void Renderer3D::RenderWorld(const LevelManager& level, AssetManager& assets, float timeSec) {
+    const Camera3D cam = BuildPlayerCamera(level, timeSec);
+    UpdateShaderUniforms(level, assets, cam, timeSec);
 
-        BeginTextureMode(eyeTarget_);
-        ClearBackground(Color{26, 5, 20, 255});
-        BeginMode3D(monsterCam);
-        DrawSceneGeometry(sim, assets, monsterCam, timeSec, false);
+    if (hasRenderTarget_) {
+        BeginTextureMode(sceneTarget_);
+        ClearBackground(Color{5, 5, 8, 255});
+        BeginMode3D(cam);
+        DrawRooms(level, assets, cam, timeSec);
+        DrawDoors(level, assets);
+        DrawEscapeGate(level, assets, timeSec);
+        DrawGhost(level.GetGhost(), assets, timeSec);
         EndMode3D();
         EndTextureMode();
 
-        // Draw flipped RenderTexture (OpenGL origin is bottom-left).
-        const Rectangle src{0.0f, 0.0f, static_cast<float>(eyeTarget_.texture.width), -static_cast<float>(eyeTarget_.texture.height)};
-        const Rectangle dst{0.0f, 0.0f, static_cast<float>(GetScreenWidth()), static_cast<float>(GetScreenHeight())};
-        DrawTexturePro(eyeTarget_.texture, src, dst, Vector2{0.0f, 0.0f}, 0.0f, WHITE);
-        return;
+        const Rectangle src{0.0f, 0.0f,
+                            static_cast<float>(sceneTarget_.texture.width),
+                            -static_cast<float>(sceneTarget_.texture.height)};
+        const Rectangle dst{0.0f, 0.0f,
+                            static_cast<float>(GetScreenWidth()),
+                            static_cast<float>(GetScreenHeight())};
+        DrawTexturePro(sceneTarget_.texture, src, dst, Vector2{0.0f, 0.0f}, 0.0f, WHITE);
+    } else {
+        ClearBackground(Color{5, 5, 8, 255});
+        BeginMode3D(cam);
+        DrawRooms(level, assets, cam, timeSec);
+        DrawDoors(level, assets);
+        DrawEscapeGate(level, assets, timeSec);
+        DrawGhost(level.GetGhost(), assets, timeSec);
+        EndMode3D();
     }
-
-    const Camera3D playerCam = BuildPlayerCamera(sim, timeSec, isJumpscare);
-    UpdateShaderUniforms(sim, assets, playerCam, timeSec, false);
-
-    ClearBackground(Color{4, 4, 6, 255});
-    BeginMode3D(playerCam);
-    DrawSceneGeometry(sim, assets, playerCam, timeSec, true);
-    EndMode3D();
 }
 
-} // namespace eyes
-
+} // namespace tle

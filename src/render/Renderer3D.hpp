@@ -1,38 +1,32 @@
 #pragma once
 
-#include "core/GameSimulation.hpp"
+#include "core/LevelManager.hpp"
 #include "render/AssetManager.hpp"
 #include "raylib.h"
 
-namespace eyes {
+namespace tle {
 
-/// Renders the 3D mansion, flashlight/fog shader lighting, Krasue entity, and Eye-Vision POV pass.
+/// Renders the linear 3D haunted house, doors, lanterns, escape gate, and haunted-room ghost.
 class Renderer3D {
 public:
-    ~Renderer3D();
-
     bool Initialize(AssetManager& assets, int screenWidth, int screenHeight);
-    void Shutdown();
     void ResizeRenderTarget(int screenWidth, int screenHeight);
+    void Shutdown();
 
-    /// Draws the main 3D view (or Eye-Vision POV into an offscreen target and composites it).
-    void RenderWorld(const GameSimulation& sim, AssetManager& assets, float timeSec, bool isJumpscare);
-
-    Camera3D BuildPlayerCamera(const GameSimulation& sim, float timeSec, bool isJumpscare) const;
+    Camera3D BuildPlayerCamera(const LevelManager& level, float timeSec) const;
+    void RenderWorld(const LevelManager& level, AssetManager& assets, float timeSec);
 
 private:
-    RenderTexture2D eyeTarget_{};
-    int targetWidth_ = 0;
-    int targetHeight_ = 0;
+    RenderTexture2D sceneTarget_{};
+    bool hasRenderTarget_ = false;
 
-    Camera3D BuildMonsterCamera(const GameSimulation& sim, float timeSec) const;
-
-    void UpdateShaderUniforms(const GameSimulation& sim, AssetManager& assets,
-                              const Camera3D& activeCam, float timeSec, bool eyeVision) const;
-    void DrawSceneGeometry(const GameSimulation& sim, AssetManager& assets,
-                           const Camera3D& activeCam, float timeSec, bool drawMonster) const;
-    void DrawKrasue(const GameSimulation& sim, AssetManager& assets, float timeSec) const;
+    void UpdateShaderUniforms(const LevelManager& level, AssetManager& assets,
+                              const Camera3D& cam, float timeSec) const;
+    void DrawRooms(const LevelManager& level, AssetManager& assets,
+                   const Camera3D& cam, float timeSec) const;
+    void DrawDoors(const LevelManager& level, AssetManager& assets) const;
+    void DrawEscapeGate(const LevelManager& level, AssetManager& assets, float timeSec) const;
+    void DrawGhost(const Ghost& ghost, AssetManager& assets, float timeSec) const;
 };
 
-} // namespace eyes
-
+} // namespace tle

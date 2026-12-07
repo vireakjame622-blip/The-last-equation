@@ -4,7 +4,7 @@
 #include <fstream>
 #include <sstream>
 
-namespace eyes {
+namespace tle {
 
 SaveRecord SaveManager::Load(const std::string& filePath) {
     SaveRecord rec{};
@@ -32,7 +32,6 @@ SaveRecord SaveManager::Load(const std::string& filePath) {
                 rec.bestTimeSeconds = std::max(0.0f, std::stof(val));
             }
         } catch (...) {
-            // Ignore malformed individual entries and keep safe defaults.
         }
     }
     return rec;
@@ -62,4 +61,101 @@ void SaveManager::RecordRun(SaveRecord& record, int currentStage, int stagesComp
     }
 }
 
-} // namespace eyes
+void SaveManager::LoadHistory(const std::string& filePath, ds::DoublyLinkedList& outHistory) {
+    outHistory.Clear();
+    std::ifstream in(filePath);
+    if (!in.is_open()) {
+        return;
+    }
+    std::string line;
+    while (std::getline(in, line)) {
+        if (line.empty()) continue;
+        std::stringstream ss(line);
+        std::string fId, fName, fStages, fTime, fEsc, fScore;
+        if (!std::getline(ss, fId, '|') ||
+            !std::getline(ss, fName, '|') ||
+            !std::getline(ss, fStages, '|') ||
+            !std::getline(ss, fTime, '|') ||
+            !std::getline(ss, fEsc, '|') ||
+            !std::getline(ss, fScore, '|')) {
+            continue;
+        }
+        try {
+            ds::SessionRecord rec{};
+            rec.sessionId = std::stoi(fId);
+            rec.playerName = fName.empty() ? "Player" : fName;
+            rec.stagesCompleted = std::clamp(std::stoi(fStages), 0, 10);
+            rec.elapsedTimeSeconds = std::max(0.0f, std::stof(fTime));
+            rec.escaped = (std::stoi(fEsc) != 0);
+            rec.score = std::max(0, std::stoi(fScore));
+            outHistory.InsertAtEnd(rec);
+        } catch (...) {
+        }
+    }
+    outHistory.ResetCursorToLast();
+}
+
+bool SaveManager::SaveHistory(const std::string& filePath, const ds::DoublyLinkedList& history) {
+    std::ofstream out(filePath);
+    if (!out.is_open()) {
+        return false;
+    }
+    const auto records = history.TraverseForward();
+    for (const auto& rec : records) {
+        out << rec.sessionId << "|" << rec.playerName << "|" << rec.stagesCompleted << "|"
+            << rec.elapsedTimeSeconds << "|" << (rec.escaped ? 1 : 0) << "|" << rec.score << "\n";
+    }
+    return out.good();
+}
+
+std::vector<ds::LeaderboardEntry> SaveManager::LoadLeaderboard(const std::string& filePath,
+                                                               ds::BinarySearchTree* outBst) {
+    std::vector<ds::LeaderboardEntry> entries;
+    if (outBst != nullptr) {
+        outBst->Clear();
+    }
+    std::ifstream in(filePath);
+    if (!in.is_open()) {
+        return entries;
+    }
+    std::string line;
+    while (std::getline(in, line)) {
+        if (line.empty()) continue;
+        std::stringstream ss(line);
+        std::string fName, fStages, fTime, fScore;
+        if (!std::getline(ss, fName, '|') ||
+            !std::getline(ss, fStages, '|') ||
+            !std::getline(ss, fTime, '|') ||
+            !std::getline(ss, fScore, '|')) {
+            continue;
+        }
+        try {
+            ds::LeaderboardEntry entry{};
+            entry.playerName = fName.empty() ? "Player" : fName;
+            entry.stagesCompleted = std::clamp(std::stoi(fStages), 0, 10);
+            entry.elapsedTimeSeconds = std::max(0.0f, std::stof(fTime));
+            entry.score = std::max(0, std::stoi(fScore));
+            entries.push_back(entry);
+            if (outBst != nullptr) {
+                outBst->Insert(entry);
+            }
+        } catch (...) {
+        }
+    }
+    return entries;
+}
+
+bool SaveManager::SaveLeaderboard(const std::string& filePath,
+                                  const std::vector<ds::LeaderboardEntry>& entries) {
+    std::ofstream out(filePath);
+    if (!out.is_open()) {
+        return false;
+    }
+    for (const auto& e : entries) {
+        out << e.playerName << "|" << e.stagesCompleted << "|"
+            << e.elapsedTimeSeconds << "|" << e.score << "\n";
+    }
+    return out.good();
+}
+
+} // namespace tle

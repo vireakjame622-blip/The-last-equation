@@ -1,20 +1,17 @@
 #pragma once
 
-#include "core/GameSimulation.hpp"
+#include "core/LevelManager.hpp"
 #include "raylib.h"
 
-namespace eyes {
+namespace tle {
 
-/// Draws gameplay HUD: loot counters, stamina, interaction prompts, Eye-Vision frame, RUN! warning, and minimap.
+/// Renders the horror HUD: Stage & Question banner, Door A/B/C labels, Stamina, Flashlight, and Jumpscare overlay.
 class HudRenderer {
 public:
-    void DrawPlayingHud(const GameSimulation& sim, const Camera3D& playerCam, bool showMinimap, float timeSec) const;
-    void DrawJumpscareOverlay(float progress) const;
+    void DrawPlayingHud(const LevelManager& level, const Camera3D& cam, float timeSec) const;
 
 private:
-    void DrawMinimap(const GameSimulation& sim, int screenW) const;
-    void DrawStageDoorMarkers(const GameSimulation& sim, const Camera3D& playerCam) const;
+    void DrawDoorLabels(const LevelManager& level, const Camera3D& cam) const;
 };
 
-} // namespace eyes
-
+} // namespace tle

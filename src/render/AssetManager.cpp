@@ -2,7 +2,7 @@
 
 #include <string>
 
-namespace eyes {
+namespace tle {
 
 namespace {
 
@@ -56,10 +56,8 @@ bool AssetManager::LoadAll(const char* shaderVertPath, const char* shaderFragPat
     ceilingTex_ = LoadOrGenerateCeilingTexture();
     doorTex_ = LoadOrGenerateDoorTexture();
     exitTex_ = LoadOrGenerateExitTexture();
-    bagTex_ = LoadOrGenerateBagTexture();
-    eyeTex_ = LoadOrGenerateEyeTexture();
-    krasueFaceTex_ = LoadOrGenerateKrasueFaceTexture();
-    tendrilTex_ = GenerateSolidTexture(Color{45, 10, 14, 255});
+    ghostFaceTex_ = LoadOrGenerateGhostFaceTexture();
+    ghostRobeTex_ = GenerateSolidTexture(Color{28, 22, 30, 255});
 
     cubeModel_ = LoadModelFromMesh(GenMeshCube(1.0f, 1.0f, 1.0f));
     floorModel_ = LoadModelFromMesh(GenMeshPlane(1.0f, 1.0f, 1, 1));
@@ -86,10 +84,8 @@ void AssetManager::UnloadAll() {
     if (IsTextureValid(ceilingTex_)) UnloadTexture(ceilingTex_);
     if (IsTextureValid(doorTex_)) UnloadTexture(doorTex_);
     if (IsTextureValid(exitTex_)) UnloadTexture(exitTex_);
-    if (IsTextureValid(bagTex_)) UnloadTexture(bagTex_);
-    if (IsTextureValid(eyeTex_)) UnloadTexture(eyeTex_);
-    if (IsTextureValid(krasueFaceTex_)) UnloadTexture(krasueFaceTex_);
-    if (IsTextureValid(tendrilTex_)) UnloadTexture(tendrilTex_);
+    if (IsTextureValid(ghostFaceTex_)) UnloadTexture(ghostFaceTex_);
+    if (IsTextureValid(ghostRobeTex_)) UnloadTexture(ghostRobeTex_);
 
     if (IsShaderValid(horrorShader_)) UnloadShader(horrorShader_);
 
@@ -168,29 +164,7 @@ Texture2D AssetManager::LoadOrGenerateExitTexture() {
     return FinalizeProceduralTexture(img);
 }
 
-Texture2D AssetManager::LoadOrGenerateBagTexture() {
-    if (Texture2D fileTex = TryLoadFileOrNull("assets/textures/bag.png"); IsTextureValid(fileTex)) {
-        return fileTex;
-    }
-    Image img = GenImageColor(64, 64, Color{204, 168, 96, 255});
-    ImageDrawRectangle(&img, 0, 14, 64, 6, Color{118, 82, 38, 255});
-    ImageDrawText(&img, "$", 23, 24, 26, Color{255, 224, 98, 255});
-    return FinalizeProceduralTexture(img);
-}
-
-Texture2D AssetManager::LoadOrGenerateEyeTexture() {
-    if (Texture2D fileTex = TryLoadFileOrNull("assets/textures/eye.png"); IsTextureValid(fileTex)) {
-        return fileTex;
-    }
-    Image img = GenImageColor(64, 64, Color{34, 20, 44, 255});
-    ImageDrawCircle(&img, 32, 32, 24, Color{230, 222, 235, 255});
-    ImageDrawCircle(&img, 32, 32, 13, Color{155, 28, 95, 255});
-    ImageDrawCircle(&img, 32, 32, 6, Color{18, 6, 22, 255});
-    ImageDrawCircle(&img, 27, 27, 3, Color{255, 240, 255, 255});
-    return FinalizeProceduralTexture(img);
-}
-
-Texture2D AssetManager::LoadOrGenerateKrasueFaceTexture() {
+Texture2D AssetManager::LoadOrGenerateGhostFaceTexture() {
     if (Texture2D fileTex = TryLoadFileOrNull("assets/textures/krasue.png"); IsTextureValid(fileTex)) {
         return fileTex;
     }
@@ -213,5 +187,5 @@ Texture2D AssetManager::GenerateSolidTexture(Color color) {
     return FinalizeProceduralTexture(img);
 }
 
-} // namespace eyes
+} // namespace tle
 

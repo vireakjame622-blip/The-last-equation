@@ -4,7 +4,7 @@
 #include <fstream>
 #include <sstream>
 
-namespace eyes {
+namespace tle {
 
 namespace {
 
@@ -38,7 +38,7 @@ bool ParseIntStrict(const std::string& text, int& outVal) {
 
 void QuestionManager::Seed(std::uint32_t seed) noexcept {
     rng_ = (seed != 0u) ? seed : 0xA5A55A5Au;
-    fallbackQuiz_.Seed(seed ^ 0x9E3779B9u);
+    fallback_.Seed(seed ^ 0x9E3779B9u);
 }
 
 std::uint32_t QuestionManager::NextRandom() noexcept {
@@ -50,8 +50,7 @@ std::uint32_t QuestionManager::NextRandom() noexcept {
     return x;
 }
 
-void QuestionManager::ShuffleChoices(MathQuestion& q) noexcept {
-    // Fisher-Yates shuffle on the 3 choices while preserving correctIndex.
+void QuestionManager::ShuffleChoices(Question& q) noexcept {
     for (int i = 2; i > 0; --i) {
         const int j = static_cast<int>(NextRandom() % static_cast<std::uint32_t>(i + 1));
         if (i != j) {
@@ -98,7 +97,7 @@ bool QuestionManager::LoadFromFile(const std::string& filePath) {
 
         int stage = 0;
         int correctIdx = -1;
-        if (!ParseIntStrict(fields[0], stage) || stage < 1 || stage > MathQuiz::kTotalStages) {
+        if (!ParseIntStrict(fields[0], stage) || stage < 1 || stage > ProceduralQuestionSource::kTotalStages) {
             ++invalidLineCount_;
             continue;
         }
@@ -120,7 +119,7 @@ bool QuestionManager::LoadFromFile(const std::string& filePath) {
             continue;
         }
 
-        MathQuestion q{};
+        Question q{};
         q.stage = stage;
         q.prompt = prompt;
         q.choices = {c0, c1, c2};
@@ -135,22 +134,22 @@ bool QuestionManager::LoadFromFile(const std::string& filePath) {
 }
 
 bool QuestionManager::HasLoadedQuestionsForStage(int stage) const noexcept {
-    if (stage < 1 || stage > MathQuiz::kTotalStages) {
+    if (stage < 1 || stage > ProceduralQuestionSource::kTotalStages) {
         return false;
     }
     return !stagePools_[static_cast<std::size_t>(stage - 1)].empty();
 }
 
-MathQuestion QuestionManager::GetQuestionForStage(int stage) {
-    const int clamped = std::clamp(stage, 1, MathQuiz::kTotalStages);
+Question QuestionManager::GetQuestionForStage(int stage) {
+    const int clamped = std::clamp(stage, 1, ProceduralQuestionSource::kTotalStages);
     const auto& pool = stagePools_[static_cast<std::size_t>(clamped - 1)];
     if (!pool.empty()) {
         const std::size_t pick = static_cast<std::size_t>(NextRandom()) % pool.size();
-        MathQuestion q = pool[pick];
+        Question q = pool[pick];
         ShuffleChoices(q);
         return q;
     }
-    return fallbackQuiz_.GenerateForStage(clamped);
+    return fallback_.GetQuestionForStage(clamped);
 }
 
-} // namespace eyes
+} // namespace tle

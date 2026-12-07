@@ -1,11 +1,9 @@
-# TASKS.md — Development Checklist
+# TASKS.md — Rebuild Checklist
 
-- [x] **Phase 1:** Audit existing `../cpppro` project, copy safely into `The last equation`, initialize Git and `feat/the-last-equation` branch.
-- [x] **Phase 2:** Implement `QuestionSource`, 10-stage `MathQuiz` (including negatives, fractions, algebra, advanced equations), `QuestionManager`, and `assets/questions.txt`.
-- [x] **Phase 3:** Integrate `Door A / B / C` labels in `StageDoorOption`, `GameSimulation`, and `HudRenderer`.
-- [x] **Phase 4:** Implement all 10 progressive challenge stages and Exit Door unlock after Stage 10.
-- [x] **Phase 5:** Integrate Ghost AI (`KrasueAI`) and immediate jumpscare -> Game Over on wrong door selection.
-- [x] **Phase 6:** Update Main Menu (`Play`, `Controls`, `Exit`), Controls screen, HUD stage/question display, Game Over, and Victory screens.
-- [x] **Phase 7:** Implement `SaveManager` (`savegame.txt`) and graceful missing/invalid file handling.
-- [x] **Phase 8:** Compile with CMake + Ninja, run `EyesCoreTests` via CTest, and run `eyes_horror.exe --smoke-test`.
-- [x] **Phase 9:** Update `README.md`, `PROJECT.md`, `TASKS.md`, `PROGRESS.md`, and `REPORT.md`.
+- [x] Create recoverable Git backup (`backup-eyes-edition` tag) and remove outdated gameplay files/executables.
+- [x] Design and implement OOP core (`Entity`, `Player`, `Ghost`, `Door`, `Room`, `Question`, `QuestionManager`, `LevelManager`, `SaveManager`).
+- [x] Build linear 10-stage haunted house (Starting Room, 10 Challenge Rooms, 3 doors each, 1 Safe Corridor + 2 Haunted Rooms per stage, Final Escape Room).
+- [x] Implement delayed haunted-room ghost sequence (door opens -> player walks inside -> door slams -> ghost appears, approaches, attacks -> Game Over).
+- [x] Implement `Game` UI (`Play`, `Controls`, `Settings`, `Exit`, `Pause`, `Game Over`, `Victory`).
+- [x] Build `the_last_equation.exe` and `the_last_equation_tests.exe`, run CTest and `--smoke-test`.
+- [x] Update all documentation (`README.md`, `PROJECT.md`, `TASKS.md`, `PROGRESS.md`, `REPORT.md`).

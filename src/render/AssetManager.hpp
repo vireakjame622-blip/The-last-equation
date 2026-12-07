@@ -2,7 +2,7 @@
 
 #include "raylib.h"
 
-namespace eyes {
+namespace tle {
 
 /// Owns GPU textures, procedural 3D models, and the GLSL horror shader with clean RAII unloading.
 class AssetManager {
@@ -23,10 +23,8 @@ public:
     const Texture2D& CeilingTexture() const noexcept { return ceilingTex_; }
     const Texture2D& DoorTexture() const noexcept { return doorTex_; }
     const Texture2D& ExitDoorTexture() const noexcept { return exitTex_; }
-    const Texture2D& BagTexture() const noexcept { return bagTex_; }
-    const Texture2D& EyeTexture() const noexcept { return eyeTex_; }
-    const Texture2D& KrasueFaceTexture() const noexcept { return krasueFaceTex_; }
-    const Texture2D& DarkTendrilTexture() const noexcept { return tendrilTex_; }
+    const Texture2D& GhostFaceTexture() const noexcept { return ghostFaceTex_; }
+    const Texture2D& GhostRobeTexture() const noexcept { return ghostRobeTex_; }
 
     int LocViewPos() const noexcept { return locViewPos_; }
     int LocFlashPos() const noexcept { return locFlashPos_; }
@@ -52,10 +50,8 @@ private:
     Texture2D ceilingTex_{};
     Texture2D doorTex_{};
     Texture2D exitTex_{};
-    Texture2D bagTex_{};
-    Texture2D eyeTex_{};
-    Texture2D krasueFaceTex_{};
-    Texture2D tendrilTex_{};
+    Texture2D ghostFaceTex_{};
+    Texture2D ghostRobeTex_{};
 
     int locViewPos_ = -1;
     int locFlashPos_ = -1;
@@ -73,11 +69,8 @@ private:
     Texture2D LoadOrGenerateCeilingTexture();
     Texture2D LoadOrGenerateDoorTexture();
     Texture2D LoadOrGenerateExitTexture();
-    Texture2D LoadOrGenerateBagTexture();
-    Texture2D LoadOrGenerateEyeTexture();
-    Texture2D LoadOrGenerateKrasueFaceTexture();
+    Texture2D LoadOrGenerateGhostFaceTexture();
     Texture2D GenerateSolidTexture(Color color);
 };
 
-} // namespace eyes
-
+} // namespace tle
